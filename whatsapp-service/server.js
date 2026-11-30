@@ -107,7 +107,9 @@ async function startWhatsApp() {
   startPromise = (async () => {
     connecting = true; qrDataUrl = null; lastError = "";
     try {
-      fs.mkdirSync(authDir,{recursive:true,mode:0o700});\n      fs.accessSync(authDir,fs.constants.R_OK | fs.constants.W_OK);\n      console.log("Diretório persistente de autenticação WhatsApp:",authDir);
+      fs.mkdirSync(authDir,{recursive:true,mode:0o700});
+      fs.accessSync(authDir,fs.constants.R_OK | fs.constants.W_OK);
+      console.log("Diretório persistente de autenticação WhatsApp:",authDir);
       const { state, saveCreds } = await useMultiFileAuthState(authDir);
       let version;
       try { version = (await fetchLatestBaileysVersion()).version; } catch (error) { console.warn("Não foi possível consultar a versão mais recente do WhatsApp Web:",error?.message); }
@@ -244,7 +246,8 @@ function buildDailyWhatsAppText(member, eventsByUnit, today, verse) {
 async function runAutomaticDailyWhatsApp() {
   if (dailyJobRunning) return;
   const now = saoPauloDateParts();
-  // Janela estrita das 07:00 às 07:04 (America/Sao_Paulo).\n  if (now.hour !== 7 || now.minute > 4 || !connected || !sock) return;
+  // Janela estrita das 07:00 às 07:04 (America/Sao_Paulo).
+  if (now.hour !== 7 || now.minute > 4 || !connected || !sock) return;
   dailyJobRunning = true;
   let runRef = null;
   try {
@@ -292,7 +295,8 @@ async function runAutomaticDailyWhatsApp() {
         failures.push({member:uid.slice(-6),phone:destination.slice(-4),error:error?.message||"Falha no envio"});
       }
     }
-    const finalStatus = failed === 0 ? "sent" : sent === 0 ? "failed" : "partial";\n    await runRef.update({
+    const finalStatus = failed === 0 ? "sent" : sent === 0 ? "failed" : "partial";
+    await runRef.update({
       status:finalStatus, sent, failed, total:sent+failed,
       completedAt:Date.now(), verse:verse.ref, failures:failures.slice(0,30)
     });
