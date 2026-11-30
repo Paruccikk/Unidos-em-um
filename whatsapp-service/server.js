@@ -246,8 +246,8 @@ function buildDailyWhatsAppText(member, eventsByUnit, today, verse) {
 async function runAutomaticDailyWhatsApp() {
   if (dailyJobRunning) return;
   const now = saoPauloDateParts();
-  // Janela estrita das 07:00 às 07:04 (America/Sao_Paulo).
-  if (now.hour !== 7 || now.minute > 4 || !connected || !sock) return;
+  // Execução somente durante o minuto das 07:00 (America/Sao_Paulo).
+  if (now.hour !== 7 || now.minute !== 0 || !connected || !sock) return;
   dailyJobRunning = true;
   let runRef = null;
   try {
