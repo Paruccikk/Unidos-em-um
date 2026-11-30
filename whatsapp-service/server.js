@@ -244,7 +244,7 @@ function buildDailyWhatsAppText(member, eventsByUnit, today, verse) {
 async function runAutomaticDailyWhatsApp() {
   if (dailyJobRunning) return;
   const now = saoPauloDateParts();
-  if (now.hour < 7 || !connected || !sock) return;
+  if (now.hour !== 7 || !connected || !sock) return;
   dailyJobRunning = true;
   let runRef = null;
   try {
