@@ -16,7 +16,7 @@ const DB_URL = (process.env.FIREBASE_DATABASE_URL || "https://unidos-em-um-defau
 const WHATSAPP_OWNER_EMAIL = "danielparuccikk@gmail.com";
 const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || "https://unidos-em-um-site.onrender.com").split(",").map(v => v.trim()).filter(Boolean);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const authDir = process.env.WA_AUTH_DIR || path.join("/tmp", "unidos-em-um-wa-auth");
+const authDir = process.env.WA_AUTH_DIR || path.join("/var/lib/unidos-em-um", "whatsapp-auth");
 
 app.use(cors({ origin(origin, callback) { if (!origin || ALLOWED_ORIGINS.includes(origin)) return callback(null, true); callback(new Error("Origem não autorizada.")); }, methods:["GET","POST","DELETE","OPTIONS"], allowedHeaders:["Content-Type","Authorization"] }));
 app.use(express.json({ limit:"8mb" }));
@@ -107,7 +107,7 @@ async function startWhatsApp() {
   startPromise = (async () => {
     connecting = true; qrDataUrl = null; lastError = "";
     try {
-      fs.mkdirSync(authDir,{recursive:true});
+      fs.mkdirSync(authDir,{recursive:true,mode:0o700});\n      fs.accessSync(authDir,fs.constants.R_OK | fs.constants.W_OK);\n      console.log("Diretório persistente de autenticação WhatsApp:",authDir);
       const { state, saveCreds } = await useMultiFileAuthState(authDir);
       let version;
       try { version = (await fetchLatestBaileysVersion()).version; } catch (error) { console.warn("Não foi possível consultar a versão mais recente do WhatsApp Web:",error?.message); }
@@ -244,7 +244,7 @@ function buildDailyWhatsAppText(member, eventsByUnit, today, verse) {
 async function runAutomaticDailyWhatsApp() {
   if (dailyJobRunning) return;
   const now = saoPauloDateParts();
-  if (now.hour !== 7 || !connected || !sock) return;
+  // Janela estrita das 07:00 às 07:04 (America/Sao_Paulo).\n  if (now.hour !== 7 || now.minute > 4 || !connected || !sock) return;
   dailyJobRunning = true;
   let runRef = null;
   try {
@@ -252,7 +252,7 @@ async function runAutomaticDailyWhatsApp() {
     if (!services) throw new Error("Firebase Admin não está configurado para o disparo automático.");
     runRef = services.db.ref("system/whatsappDailyRuns/"+now.date);
     const lock = await runRef.transaction(current => {
-      if (current?.status === "sent") return;
+      if (["sent", "partial", "failed", "error"].includes(current?.status)) return;
       if (current?.status === "sending" && Date.now()-Number(current.startedAt||Date.now()) < 30*60*1000) return;
       return {status:"sending", startedAt:Date.now(), scheduledTime:"07:00", timezone:"America/Sao_Paulo"};
     });
@@ -292,11 +292,11 @@ async function runAutomaticDailyWhatsApp() {
         failures.push({member:uid.slice(-6),phone:destination.slice(-4),error:error?.message||"Falha no envio"});
       }
     }
-    await runRef.update({
-      status:"sent", sent, failed, total:sent+failed,
+    const finalStatus = failed === 0 ? "sent" : sent === 0 ? "failed" : "partial";\n    await runRef.update({
+      status:finalStatus, sent, failed, total:sent+failed,
       completedAt:Date.now(), verse:verse.ref, failures:failures.slice(0,30)
     });
-    console.log("Disparo automático diário "+now.date+": "+sent+" enviada(s), "+failed+" falha(s).");
+    console.log("Disparo automático diário "+now.date+" ("+finalStatus+"): "+sent+" enviada(s), "+failed+" falha(s).");
   } catch (error) {
     console.error("Falha no disparo automático diário:",error);
     if (runRef) {
