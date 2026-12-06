@@ -4,7 +4,7 @@ import QRCode from "qrcode";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import makeWASocket, { useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion } from "@whiskeysockets/baileys";
+import makeWASocket, { useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion, fetchLatestWaWebVersion } from "@whiskeysockets/baileys";
 import { initializeApp, applicationDefault, cert, getApps } from "firebase-admin/app";
 import { getAuth as getAdminAuth } from "firebase-admin/auth";
 import { getDatabase as getAdminDatabase } from "firebase-admin/database";
@@ -112,7 +112,23 @@ async function startWhatsApp() {
       console.log("Diretório persistente de autenticação WhatsApp:",authDir);
       const { state, saveCreds } = await useMultiFileAuthState(authDir);
       let version;
-      try { version = (await fetchLatestBaileysVersion()).version; } catch (error) { console.warn("Não foi possível consultar a versão mais recente do WhatsApp Web:",error?.message); }
+      try {
+        const liveVersion = await fetchLatestWaWebVersion({});
+        if (!liveVersion?.isLatest || !Array.isArray(liveVersion.version) || liveVersion.version.length !== 3) {
+          throw liveVersion?.error || new Error("A versão atual do WhatsApp Web não foi validada.");
+        }
+        version = liveVersion.version;
+        console.log("Versão atual do WhatsApp Web selecionada:",version.join("."));
+      } catch (error) {
+        console.warn("Não foi possível consultar a versão atual do WhatsApp Web:",error?.message || error);
+        try {
+          const fallbackVersion = await fetchLatestBaileysVersion();
+          version = fallbackVersion.version;
+          console.warn("Usando versão de fallback do Baileys:",version.join("."));
+        } catch (fallbackError) {
+          console.warn("Não foi possível consultar a versão de fallback do Baileys; será usada a versão incluída no pacote:",fallbackError?.message || fallbackError);
+        }
+      }
       const socket = makeWASocket({ auth:state, version, printQRInTerminal:false, browser:["Unidos em Um","Chrome","1.0.0"], markOnlineOnConnect:false, syncFullHistory:false });
       sock = socket;
       socket.ev.on("creds.update",saveCreds);
