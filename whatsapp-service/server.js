@@ -262,8 +262,9 @@ function buildDailyWhatsAppText(member, eventsByUnit, today, verse) {
 async function runAutomaticDailyWhatsApp() {
   if (dailyJobRunning) return;
   const now = saoPauloDateParts();
-  // Execução somente durante o minuto das 07:00 (America/Sao_Paulo).
-  if (now.hour !== 7 || now.minute !== 0 || !connected || !sock) return;
+  // Dispara a partir das 07:00 (America/Sao_Paulo) assim que o WhatsApp estiver conectado.
+  // O bloqueio diário no Firebase impede envios duplicados.
+  if (now.hour < 7 || !connected || !sock) return;
   dailyJobRunning = true;
   let runRef = null;
   try {
