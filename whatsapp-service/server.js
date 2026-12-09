@@ -259,6 +259,32 @@ function buildDailyWhatsAppText(member, eventsByUnit, today, verse) {
   return message+"\n_Igreja Pentecostal Unidos em Um_";
 }
 
+// Caminho único de envio usado tanto pelo botão manual quanto pelo agendamento.
+async function dispatchWhatsAppMessages(messages) {
+  if (!connected || !sock) throw new Error("WhatsApp não está conectado.");
+  const socket = sock;
+  let sent = 0;
+  const failures = [];
+
+  for (const item of messages) {
+    try {
+      if (!connected || sock !== socket) {
+        throw new Error("A conexão do WhatsApp foi interrompida durante o disparo.");
+      }
+      await socket.sendMessage(item.phone + "@s.whatsapp.net", { text:item.text });
+      sent += 1;
+      await new Promise(resolve => setTimeout(resolve,900));
+    } catch (error) {
+      failures.push({
+        phone:String(item.phone || "").slice(-4),
+        error:error?.message || "Falha no envio"
+      });
+    }
+  }
+
+  return { sent, failed:failures.length, failures };
+}
+
 async function runAutomaticDailyWhatsApp() {
   if (dailyJobRunning) return;
   const now = saoPauloDateParts();
@@ -293,29 +319,25 @@ async function runAutomaticDailyWhatsApp() {
       eventsByUnit[unitId] = dailyEventsForUnit(events,unitId,now.date,weekday);
     }
 
-    let sent = 0;
-    let failed = 0;
-    const failures = [];
-    for (const [uid,member] of Object.entries(members)) {
+    const messages = [];
+    for (const member of Object.values(members)) {
       if (member?.status !== "aprovado") continue;
       const destination = normalizeBrazilPhone(member.whatsapp || member.telefone);
       if (!destination) continue;
-      try {
-        if (!connected || !sock) throw new Error("WhatsApp desconectado durante o disparo.");
-        await sock.sendMessage(destination+"@s.whatsapp.net", {
-          text:buildDailyWhatsAppText(member,eventsByUnit,now.date,verse)
-        });
-        sent += 1;
-        await new Promise(resolve => setTimeout(resolve,900));
-      } catch (error) {
-        failed += 1;
-        failures.push({member:uid.slice(-6),phone:destination.slice(-4),error:error?.message||"Falha no envio"});
-      }
+      messages.push({
+        phone:destination,
+        text:buildDailyWhatsAppText(member,eventsByUnit,now.date,verse)
+      });
     }
+
+    // O agendamento usa exatamente o mesmo despachante do botão manual.
+    const result = await dispatchWhatsAppMessages(messages);
+    const sent = result.sent;
+    const failed = result.failed;
     const finalStatus = failed === 0 ? "sent" : sent === 0 ? "failed" : "partial";
     await runRef.update({
       status:finalStatus, sent, failed, total:sent+failed,
-      completedAt:Date.now(), verse:verse.ref, failures:failures.slice(0,30)
+      completedAt:Date.now(), verse:verse.ref, failures:result.failures.slice(0,30)
     });
     console.log("Disparo automático diário "+now.date+" ("+finalStatus+"): "+sent+" enviada(s), "+failed+" falha(s).");
   } catch (error) {
@@ -342,18 +364,8 @@ app.post("/api/whatsapp/daily/send",requireOwner,async(req,res)=>{
         return res.status(400).json({error:"Foi encontrado um telefone ou conteúdo inválido. Nenhuma mensagem foi enviada."});
       }
     }
-    let sent = 0;
-    const failures = [];
-    for (const item of normalizedMessages) {
-      try {
-        await sock.sendMessage(item.phone+"@s.whatsapp.net",{text:item.text});
-        sent += 1;
-        await new Promise(resolve=>setTimeout(resolve,900));
-      } catch (error) {
-        failures.push({phone:String(item.phone||"").slice(-4),error:error?.message||"Falha no envio"});
-      }
-    }
-    res.json({ok:true,date,sent,failed:failures.length,failures:failures.slice(0,20)});
+    const result = await dispatchWhatsAppMessages(normalizedMessages);
+    res.json({ok:true,date,sent:result.sent,failed:result.failed,failures:result.failures.slice(0,20)});
   } catch (error) {
     console.error("Falha no disparo diário:",error);
     res.status(500).json({error:"Ocorreu uma falha durante o disparo diário."});
